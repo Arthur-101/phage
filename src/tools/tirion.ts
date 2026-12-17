@@ -1,0 +1,345 @@
+import { execFile } from 'node:child_process';
+import { getChangedFiles, resetTargetWorkspace } from './git.js';
+
+export const DEFAULT_TIRION_TIMEOUT_MS = 300_000;
+export const TIRION_MAX_BUFFER_BYTES = 10 * 1024 * 1024;
+export const MANDATORY_PERMISSION_MODE = 'fail-on-ask';
+
+export type TirionCommandRunner = (
+  command: string,
+  args: readonly string[],
+  options: { cwd: string; env: Record<string, string | undefined>; shell: boolean; timeoutMs: number },
+) => Promise<{ stdout: string; stderr: string; exitCode: number }>;
+
+export type TirionPromptInput = {
+  targetRepoDir: string;
+  mutantId: string;
+  sourceFile: string;
+  testFile: string;
+  line: number;
+  mutatorName: string;
+  originalCode: string;
+  mutatedCode: string;
+  sourceExcerpt: string;
+  attemptNumber: number;
+};
+
+export type RunTirionWorkerOptions = {
+  targetRepoDir: string;
+  prompt: string;
+  allowedTestFiles?: readonly string[];
+  reasoningEffort?: 'low' | 'medium' | 'high' | 'max';
+  timeoutMs?: number;
+  command?: string;
+  env?: Record<string, string | undefined>;
+  runCommand?: TirionCommandRunner;
+  getChangedFiles?: (dir: string) => Promise<string[]>;
+  resetWorkspace?: (dir: string) => Promise<void>;
+};
+
+export type TirionUsage = {
+  inputTokens?: number;
+  outputTokens?: number;
+  usd?: number;
+};
+
+export type TirionWorkerResult = {
+  success: boolean;
+  exitCode: number;
+  sessionId?: string;
+  changedFiles: string[];
+  unauthorizedFiles: string[];
+  rolledBack: boolean;
+  stdout: string;
+  stderr: string;
+  failureReason?: string;
+  usage?: TirionUsage;
+};
+
+type TirionInvocation = {
+  command: string;
+  args: string[];
+  env: Record<string, string | undefined>;
+  shell: boolean;
+  timeoutMs: number;
+};
+
+type ParsedTirionResult = {
+  sessionId?: string;
+  usage?: TirionUsage;
+};
+
+type CommandOutcome = {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+  errorMessage?: string;
+};
+
+type ChangeInspection = {
+  changedFiles: string[];
+  errorMessage?: string;
+};
+
+const TEST_FILE_PATTERN = /\.(?:test|spec)\.[cm]?[jt]sx?$/i;
+
+function normalizePath(value: string): string {
+  return value.replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+export function isAllowedTestFile(filePath: string, allowedTestFiles?: readonly string[]): boolean {
+  const normalized = normalizePath(filePath);
+  if (!normalized || !TEST_FILE_PATTERN.test(normalized)) return false;
+  if (!allowedTestFiles || allowedTestFiles.length === 0) return true;
+  const normalizedAllowed = allowedTestFiles.map((entry) => normalizePath(entry));
+  return normalizedAllowed.includes(normalized);
+}
+
+export function buildTirionTestPrompt(input: TirionPromptInput): string {
+  return [
+    'Fix exactly one surviving mutation-testing mutant by strengthening the target test file.',
+    '',
+    `Mutant ID: ${input.mutantId}`,
+    `Source file: ${input.sourceFile}`,
+    `Line: ${String(input.line)}`,
+    `Mutator name: ${input.mutatorName}`,
+    `Attempt number: ${String(input.attemptNumber)}`,
+    `Original code: ${input.originalCode}`,
+    `Mutated code: ${input.mutatedCode}`,
+    '',
+    'Source excerpt:',
+    '```',
+    input.sourceExcerpt,
+    '```',
+    '',
+    `Target test file: ${input.testFile}`,
+    '',
+    'Strict guardrails:',
+    `- ONLY modify or create ${input.testFile}.`,
+    '- NEVER modify production files under src/**/*.ts, package.json, tsconfig.json, ESLint config, or Stryker config.',
+    '- Write meaningful behavioral assertions that kill the mutant (fail on the mutated code, pass on the original code).',
+    '- Do not delete existing tests.',
+    '- Run the target tests and verify they pass before finishing.',
+  ].join('\n');
+}
+
+export function buildTirionInvocation(options: RunTirionWorkerOptions): TirionInvocation {
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIRION_TIMEOUT_MS;
+  const timeoutSeconds = Math.max(1, Math.floor(timeoutMs / 1000));
+  const args = [
+    '--prompt',
+    options.prompt,
+    '--prompt-permission-mode',
+    MANDATORY_PERMISSION_MODE,
+    '--format',
+    'result-json',
+    '--timeout',
+    String(timeoutSeconds),
+  ];
+  if (options.reasoningEffort) {
+    args.push('--reasoning-effort', options.reasoningEffort);
+  }
+  return {
+    command: options.command ?? 'tirion',
+    args,
+    env: { ...process.env, ...options.env },
+    shell: false,
+    timeoutMs,
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function tryParseObject(text: string): Record<string, unknown> | undefined {
+  if (!text) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return isRecord(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function findLastJsonLine(stdout: string): Record<string, unknown> | undefined {
+  const lines = stdout.split(/\r?\n/);
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = (lines[index] ?? '').trim();
+    if (!line.startsWith('{') || !line.endsWith('}')) continue;
+    const parsed = tryParseObject(line);
+    if (parsed) return parsed;
+  }
+  return undefined;
+}
+
+function readString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+function readNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function readUsage(cost: Record<string, unknown>): TirionUsage | undefined {
+  const inputTokens = readNumber(cost.input_tokens) ?? readNumber(cost.inputTokens);
+  const outputTokens = readNumber(cost.output_tokens) ?? readNumber(cost.outputTokens);
+  const directUsd = readNumber(cost.usd);
+  const micros = readNumber(cost.estimated_usd_micros);
+  const usd = directUsd ?? (micros === undefined ? undefined : micros / 1_000_000);
+  const usage: TirionUsage = {
+    ...(inputTokens === undefined ? {} : { inputTokens }),
+    ...(outputTokens === undefined ? {} : { outputTokens }),
+    ...(usd === undefined ? {} : { usd }),
+  };
+  return Object.keys(usage).length === 0 ? undefined : usage;
+}
+
+export function parseTirionResultJson(stdout: string): ParsedTirionResult {
+  const parsed = tryParseObject(stdout.trim()) ?? findLastJsonLine(stdout);
+  if (!parsed) return {};
+  const sessionId = readString(parsed.session_id) ?? readString(parsed.sessionId);
+  const cost = isRecord(parsed.cost) ? parsed.cost : undefined;
+  const usage = cost ? readUsage(cost) : undefined;
+  return {
+    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(usage === undefined ? {} : { usage }),
+  };
+}
+
+const execFileRunner: TirionCommandRunner = (command, args, options) =>
+  new Promise((resolve, reject) => {
+    execFile(
+      command,
+      [...args],
+      {
+        cwd: options.cwd,
+        env: options.env,
+        shell: options.shell,
+        timeout: options.timeoutMs,
+        maxBuffer: TIRION_MAX_BUFFER_BYTES,
+      },
+      (error, stdout, stderr) => {
+        if (!error) {
+          resolve({ stdout, stderr, exitCode: 0 });
+          return;
+        }
+        const code = (error as { code?: number | string }).code;
+        if (typeof code === 'number') {
+          resolve({ stdout, stderr, exitCode: code });
+          return;
+        }
+        reject(error instanceof Error ? error : new Error('Tirion command failed'));
+      },
+    );
+  });
+
+function errorMessageOf(error: unknown): string {
+  return error instanceof Error ? error.message : 'Unknown error';
+}
+
+async function invokeTirion(
+  options: RunTirionWorkerOptions,
+  invocation: TirionInvocation,
+  runner: TirionCommandRunner,
+): Promise<CommandOutcome> {
+  try {
+    const result = await runner(invocation.command, invocation.args, {
+      cwd: options.targetRepoDir,
+      env: invocation.env,
+      shell: invocation.shell,
+      timeoutMs: invocation.timeoutMs,
+    });
+    return { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode };
+  } catch (error) {
+    return { stdout: '', stderr: '', exitCode: 1, errorMessage: errorMessageOf(error) };
+  }
+}
+
+async function inspectChanges(
+  getChanged: (dir: string) => Promise<string[]>,
+  directory: string,
+): Promise<ChangeInspection> {
+  try {
+    return { changedFiles: await getChanged(directory) };
+  } catch (error) {
+    return { changedFiles: [], errorMessage: errorMessageOf(error) };
+  }
+}
+
+function commandFailureReason(outcome: CommandOutcome): string {
+  if (outcome.errorMessage) return `Tirion command failed: ${outcome.errorMessage}`;
+  const detail = [outcome.stderr.trim(), outcome.stdout.trim()].filter(Boolean).join('\n');
+  const suffix = detail ? `: ${detail}` : '';
+  return `Tirion exited with code ${String(outcome.exitCode)}${suffix}`;
+}
+
+export async function runTirionWorker(options: RunTirionWorkerOptions): Promise<TirionWorkerResult> {
+  const invocation = buildTirionInvocation(options);
+  const runner = options.runCommand ?? execFileRunner;
+  const getChanged = options.getChangedFiles ?? getChangedFiles;
+  const reset = options.resetWorkspace ?? resetTargetWorkspace;
+  const outcome = await invokeTirion(options, invocation, runner);
+  const parsed = parseTirionResultJson(outcome.stdout);
+  const inspection = await inspectChanges(getChanged, options.targetRepoDir);
+  const metadata: ParsedTirionResult = {
+    ...(parsed.sessionId === undefined ? {} : { sessionId: parsed.sessionId }),
+    ...(parsed.usage === undefined ? {} : { usage: parsed.usage }),
+  };
+  const base = {
+    exitCode: outcome.exitCode,
+    changedFiles: inspection.changedFiles,
+    stdout: outcome.stdout,
+    stderr: outcome.stderr,
+    ...metadata,
+  };
+  if (inspection.errorMessage) {
+    return {
+      ...base,
+      changedFiles: [],
+      success: false,
+      unauthorizedFiles: [],
+      rolledBack: false,
+      failureReason: `Failed to inspect workspace changes: ${inspection.errorMessage}`,
+    };
+  }
+  const { changedFiles } = inspection;
+  const unauthorizedFiles = changedFiles.filter((file) => !isAllowedTestFile(file, options.allowedTestFiles));
+  if (unauthorizedFiles.length > 0) {
+    await reset(options.targetRepoDir);
+    return {
+      ...base,
+      success: false,
+      unauthorizedFiles,
+      rolledBack: true,
+      failureReason: `Tirion modified unauthorized files: ${unauthorizedFiles.join(', ')}`,
+    };
+  }
+  if (outcome.errorMessage !== undefined || outcome.exitCode !== 0) {
+    const rolledBack = changedFiles.length > 0;
+    if (rolledBack) await reset(options.targetRepoDir);
+    return {
+      ...base,
+      success: false,
+      unauthorizedFiles: [],
+      rolledBack,
+      failureReason: commandFailureReason(outcome),
+    };
+  }
+  if (changedFiles.length === 0) {
+    return {
+      ...base,
+      success: false,
+      changedFiles: [],
+      unauthorizedFiles: [],
+      rolledBack: false,
+      failureReason: 'Tirion finished without modifying any test file.',
+    };
+  }
+  return {
+    ...base,
+    success: true,
+    unauthorizedFiles: [],
+    rolledBack: false,
+  };
+}
