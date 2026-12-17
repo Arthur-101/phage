@@ -1,4 +1,4 @@
-# Phage — Night Shift Mutation-Testing & Coverage Gap Closer
+# Phage: Night Shift Mutation-Testing & Coverage Gap Closer
 
 Autonomous overnight multi-agent system built with **Omega** (`@future-agi/omega-core`, `@future-agi/omega-sdk`, `@future-agi/omega-memory`), **Tirion** (Sonar), **SonarQube Cloud**, and **StrykerJS**.
 
