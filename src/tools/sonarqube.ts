@@ -78,8 +78,13 @@ function asNumber(value: unknown): number | undefined {
 }
 
 function normalizeHostUrl(value: string | undefined): string {
-  const trimmed = (value ?? '').trim().replace(/\/+$/, '');
-  return trimmed.length > 0 ? trimmed : DEFAULT_SONAR_HOST_URL;
+  const trimmed = (value ?? '').trim();
+  let end = trimmed.length;
+  while (end > 0 && trimmed[end - 1] === '/') {
+    end -= 1;
+  }
+  const clean = trimmed.slice(0, end);
+  return clean.length > 0 ? clean : DEFAULT_SONAR_HOST_URL;
 }
 
 function trimmedOrUndefined(value: string | undefined): string | undefined {
@@ -249,7 +254,7 @@ function toWeakFileTarget(component: RawComponent): WeakFileTarget | undefined {
     coverage,
     branchCoverage,
     cognitiveComplexity,
-    riskScore: cognitiveComplexity * (100 - branchCoverage),
+    riskScore: Number((cognitiveComplexity * (100 - branchCoverage)).toFixed(2)),
   };
 }
 

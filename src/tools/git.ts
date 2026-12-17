@@ -97,12 +97,28 @@ async function runGit(targetRepoDir: string, args: readonly string[]): Promise<s
   return result.stdout;
 }
 
+function trimEdgeHyphens(value: string): string {
+  let start = 0;
+  while (start < value.length && value[start] === '-') {
+    start += 1;
+  }
+  let end = value.length;
+  while (end > start && value[end - 1] === '-') {
+    end -= 1;
+  }
+  return value.slice(start, end);
+}
+
+function sortPaths(values: Iterable<string>): string[] {
+  return [...values].sort((a, b) => a.localeCompare(b));
+}
+
 export function slugifyModulePath(modulePath: string): string {
-  const slug = modulePath
+  const collapsed = modulePath
     .replace(MODULE_EXTENSION_PATTERN, '')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+    .replace(/[^a-z0-9]+/g, '-');
+  const slug = trimEdgeHyphens(collapsed);
   return slug.length > 0 ? slug : 'module';
 }
 
@@ -162,7 +178,7 @@ function parsePorcelainStatus(output: string): string[] {
       index += 1;
     }
   }
-  return [...files].sort();
+  return sortPaths(files);
 }
 
 export async function getChangedFiles(targetRepoDir: string): Promise<string[]> {
@@ -188,7 +204,7 @@ function normalizeExplicitFiles(files: readonly string[]): string[] {
       normalized.add(normalizedPath);
     }
   }
-  return [...normalized].sort();
+  return sortPaths(normalized);
 }
 
 export async function commitTestChanges(
@@ -207,5 +223,5 @@ export async function commitTestChanges(
   await runGit(targetRepoDir, ['add', '--', ...filesToStage]);
   await runGit(targetRepoDir, ['commit', '-m', message]);
   const commitHash = (await runGit(targetRepoDir, ['rev-parse', 'HEAD'])).trim();
-  return { commitHash, committedFiles: [...filesToStage].sort() };
+  return { commitHash, committedFiles: sortPaths(filesToStage) };
 }
