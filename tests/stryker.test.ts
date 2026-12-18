@@ -224,6 +224,11 @@ describe('runStrykerScoped and verifySingleMutantKilled', () => {
     });
     expect(survived.killed).toBe(false);
     expect(survived.remainingMutants).toHaveLength(1);
+
+    const staleFailure: StrykerCommandRunner = () => Promise.resolve({ stdout: '', stderr: 'runner error', exitCode: 1 });
+    await expect(
+      verifySingleMutantKilled({ targetRepoDir: dir, file: 'src/a.ts', line: 2, runCommand: staleFailure }),
+    ).rejects.toThrow(/code 1/);
   });
 });
 

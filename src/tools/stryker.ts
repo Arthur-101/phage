@@ -76,7 +76,7 @@ type BuildInvocationResult = {
   timeoutMs: number;
 };
 
-const DEFAULT_TIMEOUT_MS = 180_000;
+const DEFAULT_TIMEOUT_MS = 480_000;
 const MAX_BUFFER_BYTES = 20 * 1024 * 1024;
 const DEFAULT_FILTER_LIMIT = 8;
 const KILLED_SCORE = 100;

@@ -10,3 +10,5 @@ runs/*.tmp
 .stryker-tmp/
 .scannerwork/
 reports/
+runs-smoke/
+runs-crash/
