@@ -50,6 +50,7 @@ export type GatekeeperTestConfig = {
   typecheckCommand?: CommandSpec;
   flakeRuns?: number;
   timeoutMs?: number;
+  scopeStrykerToTestFile?: boolean;
 };
 
 export type GatekeeperFailureStage = 'scope' | 'flake' | 'kill' | 'lint' | 'sonar';
@@ -249,7 +250,7 @@ async function checkKill(options: GatekeeperOptions, targetRepoDir: string): Pro
       line: mutant.line,
       mutantId: mutant.id,
       mutatorName: mutant.mutatorName,
-      testFiles: [mutant.testFile],
+      ...(options.testConfig?.scopeStrykerToTestFile === true ? { testFiles: [mutant.testFile] } : {}),
     });
     if (!result.killed) {
       return failed(

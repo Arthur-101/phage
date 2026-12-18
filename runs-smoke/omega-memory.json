@@ -1,0 +1,80 @@
+{
+  "version": 2,
+  "records": [
+    {
+      "kind": "procedural",
+      "workspaceId": "E:\\Codes\\Phage\\targets\\cron-parser",
+      "content": "Killed ConditionalExpression mutant src-fields-crondayofmonth-11 in src/fields/CronDayOfMonth.ts at line 28 by extending tests/CronField.test.ts (commit e1480fdc2d907f6c06d5474adb97b0a2944f61dd).",
+      "tags": [
+        "killed",
+        "ConditionalExpression"
+      ],
+      "importance": 0.7,
+      "scope": "workspace",
+      "id": "mem_c8d089a8-23bd-4a69-b748-2abaa5a7a3fc",
+      "createdAt": "2026-12-18T05:33:00.135Z",
+      "updatedAt": "2026-12-18T05:33:00.135Z"
+    },
+    {
+      "kind": "episodic",
+      "workspaceId": "E:\\Codes\\Phage\\targets\\cron-parser",
+      "content": "Gate \"kill\" rejected Regex mutant src-fields-crondayofmonth-32 in src/fields/CronDayOfMonth.ts at line 54: Mutant src-fields-crondayofmonth-32 survived the new tests (2 remaining).",
+      "tags": [
+        "failed",
+        "kill",
+        "Regex"
+      ],
+      "importance": 0.8,
+      "scope": "workspace",
+      "id": "mem_b58a9a55-7cc5-4f04-91b2-324a901c83db",
+      "createdAt": "2026-12-18T05:35:29.608Z",
+      "updatedAt": "2026-12-18T05:35:29.608Z"
+    }
+  ],
+  "blocks": [],
+  "links": [],
+  "operationsInMutationOrder": true,
+  "operations": [
+    {
+      "id": "memop_8a8f609b-30ee-413d-83a0-29bf245f1314",
+      "kind": "record.put",
+      "createdAt": "2026-12-18T05:33:00.236Z",
+      "memoryId": "mem_c8d089a8-23bd-4a69-b748-2abaa5a7a3fc",
+      "after": {
+        "id": "mem_c8d089a8-23bd-4a69-b748-2abaa5a7a3fc",
+        "kind": "procedural",
+        "scope": "workspace",
+        "workspaceId": "E:\\Codes\\Phage\\targets\\cron-parser",
+        "content": "Killed ConditionalExpression mutant src-fields-crondayofmonth-11 in src/fields/CronDayOfMonth.ts at line 28 by extending tests/CronField.test.ts (commit e1480fdc2d907f6c06d5474adb97b0a2944f61dd).",
+        "tags": [
+          "killed",
+          "ConditionalExpression"
+        ],
+        "importance": 0.7,
+        "createdAt": "2026-12-18T05:33:00.135Z",
+        "updatedAt": "2026-12-18T05:33:00.135Z"
+      }
+    },
+    {
+      "id": "memop_d2433680-9603-4d34-a915-e26adedb1941",
+      "kind": "record.put",
+      "createdAt": "2026-12-18T05:35:29.674Z",
+      "memoryId": "mem_b58a9a55-7cc5-4f04-91b2-324a901c83db",
+      "after": {
+        "id": "mem_b58a9a55-7cc5-4f04-91b2-324a901c83db",
+        "kind": "episodic",
+        "scope": "workspace",
+        "workspaceId": "E:\\Codes\\Phage\\targets\\cron-parser",
+        "content": "Gate \"kill\" rejected Regex mutant src-fields-crondayofmonth-32 in src/fields/CronDayOfMonth.ts at line 54: Mutant src-fields-crondayofmonth-32 survived the new tests (2 remaining).",
+        "tags": [
+          "failed",
+          "kill",
+          "Regex"
+        ],
+        "importance": 0.8,
+        "createdAt": "2026-12-18T05:35:29.608Z",
+        "updatedAt": "2026-12-18T05:35:29.608Z"
+      }
+    }
+  ]
+}

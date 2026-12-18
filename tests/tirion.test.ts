@@ -149,6 +149,24 @@ describe('parseTirionResultJson', () => {
     expect(parsed.usage).toEqual({ inputTokens: 5, outputTokens: 7, usd: 1.25 });
   });
 
+  it('extracts usage.turn tokens including reasoning tokens from Tirion result-json format', () => {
+    const parsed = parseTirionResultJson(
+      JSON.stringify({
+        session_id: 'sess-real',
+        usage: {
+          turn: {
+            input_tokens: 13104,
+            output_tokens: 15,
+            reasoning_output_tokens: 25,
+            estimated_usd_micros: null,
+          },
+        },
+      }),
+    );
+    expect(parsed.sessionId).toBe('sess-real');
+    expect(parsed.usage).toEqual({ inputTokens: 13104, outputTokens: 40 });
+  });
+
   it('finds the last JSON line in noisy output and tolerates malformed output', () => {
     const noisy = [
       'starting worker...',

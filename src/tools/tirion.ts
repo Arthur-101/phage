@@ -119,6 +119,7 @@ export function buildTirionTestPrompt(input: TirionPromptInput): string {
     '- NEVER modify production files under src/**/*.ts, package.json, tsconfig.json, ESLint config, or Stryker config.',
     '- Write meaningful behavioral assertions that kill the mutant (fail on the mutated code, pass on the original code).',
     '- Do not delete existing tests.',
+    '- On Windows, invoke tests directly (e.g., node ./node_modules/... or npm.cmd/npx.cmd rather than npm/npx PowerShell shims).',
     '- Run the target tests and verify they pass before finishing.',
   ].join('\n');
 }
@@ -181,11 +182,19 @@ function readNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-function readUsage(cost: Record<string, unknown>): TirionUsage | undefined {
-  const inputTokens = readNumber(cost.input_tokens) ?? readNumber(cost.inputTokens);
-  const outputTokens = readNumber(cost.output_tokens) ?? readNumber(cost.outputTokens);
-  const directUsd = readNumber(cost.usd);
-  const micros = readNumber(cost.estimated_usd_micros);
+function readUsage(source: Record<string, unknown>): TirionUsage | undefined {
+  const inputTokens = readNumber(source.input_tokens) ?? readNumber(source.inputTokens);
+  const rawOutputTokens = readNumber(source.output_tokens) ?? readNumber(source.outputTokens);
+  const reasoningTokens =
+    readNumber(source.reasoning_output_tokens) ?? readNumber(source.reasoningOutputTokens) ?? 0;
+  const outputTokens =
+    rawOutputTokens === undefined
+      ? reasoningTokens > 0
+        ? reasoningTokens
+        : undefined
+      : rawOutputTokens + reasoningTokens;
+  const directUsd = readNumber(source.usd);
+  const micros = readNumber(source.estimated_usd_micros);
   const usd = directUsd ?? (micros === undefined ? undefined : micros / 1_000_000);
   const usage: TirionUsage = {
     ...(inputTokens === undefined ? {} : { inputTokens }),
@@ -195,12 +204,25 @@ function readUsage(cost: Record<string, unknown>): TirionUsage | undefined {
   return Object.keys(usage).length === 0 ? undefined : usage;
 }
 
+function extractUsageSource(parsed: Record<string, unknown>): Record<string, unknown> | undefined {
+  if (isRecord(parsed.usage)) {
+    if (isRecord(parsed.usage.turn)) {
+      return parsed.usage.turn;
+    }
+    if (isRecord(parsed.usage.session)) {
+      return parsed.usage.session;
+    }
+    return parsed.usage;
+  }
+  return isRecord(parsed.cost) ? parsed.cost : undefined;
+}
+
 export function parseTirionResultJson(stdout: string): ParsedTirionResult {
   const parsed = tryParseObject(stdout.trim()) ?? findLastJsonLine(stdout);
   if (!parsed) return {};
   const sessionId = readString(parsed.session_id) ?? readString(parsed.sessionId);
-  const cost = isRecord(parsed.cost) ? parsed.cost : undefined;
-  const usage = cost ? readUsage(cost) : undefined;
+  const usageSource = extractUsageSource(parsed);
+  const usage = usageSource ? readUsage(usageSource) : undefined;
   return {
     ...(sessionId === undefined ? {} : { sessionId }),
     ...(usage === undefined ? {} : { usage }),

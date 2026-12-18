@@ -278,7 +278,7 @@ describe('runGatekeeper', () => {
 
     expect(h.runCommand).toHaveBeenCalledTimes(5);
     expect(h.verifyMutantKilled).toHaveBeenCalledWith(
-      expect.objectContaining({ file: 'src/math.ts', line: 4, mutantId: mutant.id, testFiles: ['tests/math.test.ts'] }),
+      expect.objectContaining({ file: 'src/math.ts', line: 4, mutantId: mutant.id, mutatorName: mutant.mutatorName }),
     );
     expect(h.verifySonar).toHaveBeenCalledWith(sonarConfig, { branch: 'main', baselineOpenIssues: 2 });
     expect(h.commitChanges).toHaveBeenCalledWith(

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 export const DEFAULT_STRYKER_REPORT_PATH = 'reports/mutation.json';
@@ -282,17 +282,22 @@ export function parseStrykerReport(reportPath: string): StrykerReportSummary {
 export async function runStrykerScoped(options: RunStrykerOptions): Promise<StrykerRunResult> {
   const invocation = buildStrykerInvocation(options);
   const runner = options.runCommand ?? execFileRunner;
+  const reportPath = path.join(
+    options.targetRepoDir,
+    options.reportRelativePath ?? DEFAULT_STRYKER_REPORT_PATH,
+  );
+  const beforeMtimeMs = existsSync(reportPath) ? statSync(reportPath).mtimeMs : undefined;
   const result = await runner(invocation.command, invocation.args, {
     cwd: options.targetRepoDir,
     env: invocation.env,
     shell: invocation.shell,
     timeoutMs: invocation.timeoutMs,
   });
-  const reportPath = path.join(
-    options.targetRepoDir,
-    options.reportRelativePath ?? DEFAULT_STRYKER_REPORT_PATH,
-  );
-  if (result.exitCode !== 0 && !(options.allowThresholdFailure === true && existsSync(reportPath))) {
+  const reportExists = existsSync(reportPath);
+  const reportUpdated =
+    reportExists &&
+    (options.runCommand !== undefined || beforeMtimeMs === undefined || statSync(reportPath).mtimeMs > beforeMtimeMs);
+  if (result.exitCode !== 0 && !(options.allowThresholdFailure === true && reportUpdated)) {
     const detail = [result.stderr.trim(), result.stdout.trim()].filter(Boolean).join('\n');
     throw new Error(`Stryker exited with code ${String(result.exitCode)}: ${detail}`);
   }
@@ -347,12 +352,13 @@ export async function verifySingleMutantKilled(options: {
   mutatorName?: string;
   testFiles?: readonly string[];
   reportRelativePath?: string;
+  allowThresholdFailure?: boolean;
   runCommand?: StrykerCommandRunner;
 }): Promise<{ killed: boolean; remainingMutants: ParsedMutant[]; summary: StrykerReportSummary }> {
   const runOptions: RunStrykerOptions = {
     targetRepoDir: options.targetRepoDir,
     mutateTarget: `${options.file}:${String(options.line)}-${String(options.line)}`,
-    allowThresholdFailure: true,
+    allowThresholdFailure: options.allowThresholdFailure ?? false,
   };
   const withTests: RunStrykerOptions = options.testFiles ? { ...runOptions, testFiles: options.testFiles } : runOptions;
   const withReport: RunStrykerOptions = options.reportRelativePath

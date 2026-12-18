@@ -430,4 +430,15 @@ describe('runNightShift', () => {
     expect(aborted.stopReason).toBe('aborted');
     expect(readEvents(h.auditLogPath).some((e) => e.event === 'shift_aborted')).toBe(true);
   });
+
+  it('throws cleanly when scout workflow fails instead of reporting empty_queue', async () => {
+    const dir = makeTempDir();
+    const initial = createInitialShiftState({ shiftId: 'shift-fail', targetRepoDir: dir });
+    const h = makeHarness({ dir, state: initial });
+    const failingScout = vi.fn(() => Promise.reject(new Error('Stryker exited with code 1')));
+
+    await expect(
+      runNightShift({ ...h.options, runScoutFn: failingScout }),
+    ).rejects.toThrow(/Stryker exited with code 1|Scout workflow finished/i);
+  });
 });

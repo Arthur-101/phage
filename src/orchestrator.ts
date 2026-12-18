@@ -597,6 +597,16 @@ function readLastResults(loop: LoopContext): CycleResults {
   };
 }
 
+function workflowErrorMessage(
+  workflowName: string,
+  output: Awaited<ReturnType<PhageOmegaRuntime['app']['runWorkflow']>>,
+): string {
+  if (isRecord(output.output) && typeof output.output['error'] === 'string') {
+    return output.output['error'];
+  }
+  return `${workflowName} workflow finished with status "${output.status}"`;
+}
+
 async function runMutantCycle(
   loop: LoopContext,
   state: ShiftState,
@@ -621,9 +631,7 @@ async function runMutantCycle(
   }
 
   if (workflowOutput.status !== 'succeeded') {
-    const reason = isRecord(workflowOutput.output) && typeof workflowOutput.output['error'] === 'string'
-      ? workflowOutput.output['error']
-      : `Workflow finished with status "${workflowOutput.status}"`;
+    const reason = workflowErrorMessage('Mutant cycle', workflowOutput);
     const recovered = await recoverFromInfraFailure(loop, loop.currentState, mutant, reason);
     return { state: recovered, outcome: { kind: 'infra', reason } };
   }
@@ -792,6 +800,9 @@ async function runReporterWorkflow(loop: LoopContext, state: ShiftState): Promis
   if (output.traceId.length > 0) {
     loop.workflowTraceIds.push(output.traceId);
   }
+  if (output.status !== 'succeeded') {
+    throw new Error(workflowErrorMessage('Reporter', output));
+  }
   return readFinalReport(loop) ?? renderReport(loop.deps, loop.paths, state);
 }
 
@@ -816,6 +827,8 @@ export async function runNightShift(options: RunNightShiftOptions): Promise<RunN
 
   const opened = await openShift(options, deps, paths, recoveredMutantIds);
   const loop = createRuntimeContext(options, deps, paths, opened);
+  logEvent(paths, 'system', 'shift_started', { details: { mode: options.mode } }, deps.now());
+
   if (!opened.scoutCompleted) {
     const scoutRun = await loop.runtime.app.runWorkflow(loop.runtime.workflows.scout, {
       command: options.mode,
@@ -823,12 +836,13 @@ export async function runNightShift(options: RunNightShiftOptions): Promise<RunN
     if (scoutRun.traceId.length > 0) {
       loop.workflowTraceIds.push(scoutRun.traceId);
     }
+    if (scoutRun.status !== 'succeeded') {
+      throw new Error(workflowErrorMessage('Scout', scoutRun));
+    }
   }
   if (loop.baseline.baselineValidMutants === undefined) {
     loop.baseline = extractBaselineFromAuditEvents(readAuditEventsQuietly(paths.auditLogPath));
   }
-
-  logEvent(paths, 'system', 'shift_started', { details: { mode: options.mode } }, deps.now());
 
   const runResult = await runCycles(loop, loop.currentState);
   logEvent(
