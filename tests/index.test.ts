@@ -126,5 +126,12 @@ describe('parseShiftCliArgs', () => {
     expect(fromFlags.maxDurationMs).toBe(2 * 60 * 60 * 1000);
     expect(fromFlags.budget).toEqual({ maxRunTokens: 50000, maxRunUsd: 4.5 });
     expect(fromFlags.reasoningEffort).toBe('max');
+
+    const withKeys = parseShiftCliArgs(['node', 'dist/index.js', 'start'], {
+      PHAGE_TIRION_API_KEYS: ' k1 , , k2 , k3 ',
+      PHAGE_TIRION_PROVIDER_PROFILE: 'tokenharbor',
+    });
+    expect(withKeys.tirionApiKeys).toEqual(['k1', 'k2', 'k3']);
+    expect(withKeys.tirionProviderProfile).toBe('tokenharbor');
   });
 });

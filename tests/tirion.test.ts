@@ -1,10 +1,14 @@
+import { EventEmitter } from 'node:events';
+import type { ChildProcess } from 'node:child_process';
 import { describe, expect, it, vi } from 'vitest';
 import {
   buildTirionInvocation,
   buildTirionTestPrompt,
   isAllowedTestFile,
+  isProviderQuotaError,
   MANDATORY_PERMISSION_MODE,
   parseTirionResultJson,
+  rotateTirionAuthKey,
   runTirionWorker,
 } from '../src/tools/tirion.js';
 import type { RunTirionWorkerOptions, TirionCommandRunner } from '../src/tools/tirion.js';
@@ -104,6 +108,7 @@ describe('buildTirionInvocation', () => {
       'result-json',
       '--timeout',
       '300',
+      '--no-memory-auto-save',
     ]);
   });
 
@@ -294,5 +299,61 @@ describe('runTirionWorker', () => {
     expect(result.success).toBe(false);
     expect(result.rolledBack).toBe(false);
     expect(resetWorkspace).not.toHaveBeenCalled();
+  });
+});
+
+describe('isProviderQuotaError and rotateTirionAuthKey', () => {
+  it('detects provider quota and rate limit errors cleanly', () => {
+    expect(isProviderQuotaError(undefined)).toBe(false);
+    expect(isProviderQuotaError('syntax error in test file')).toBe(false);
+    expect(isProviderQuotaError('rejected request (rate_limit_error): used free allowance')).toBe(true);
+    expect(isProviderQuotaError('code: free_tier_limit_reached')).toBe(true);
+  });
+
+  it('pipes new credentials via stdin without exposing them in args', async () => {
+    await expect(rotateTirionAuthKey({ apiKey: '   ' })).rejects.toThrow(/empty/i);
+
+    const written: string[] = [];
+    const seenArgs: string[][] = [];
+    const mockSpawn = (cmd: string, args: readonly string[]): ChildProcess => {
+      seenArgs.push([cmd, ...args]);
+      const proc = new EventEmitter() as EventEmitter & {
+        stdin: { end: (chunk: string) => void };
+        stderr: EventEmitter & { setEncoding: () => void };
+      };
+      const stderrEmitter = new EventEmitter() as EventEmitter & { setEncoding: () => void };
+      stderrEmitter.setEncoding = () => undefined;
+      proc.stderr = stderrEmitter;
+      proc.stdin = {
+        end: (chunk: string) => {
+          written.push(chunk);
+          queueMicrotask(() => proc.emit('close', 0));
+        },
+      };
+      return proc as unknown as ChildProcess;
+    };
+
+    await rotateTirionAuthKey({ apiKey: 'secret-token-2', providerProfile: 'custom', spawnFn: mockSpawn });
+    expect(seenArgs[0]).toEqual(['tirion', 'auth', 'set', 'custom']);
+    expect(written).toEqual(['secret-token-2\n']);
+
+    const failSpawn = (): ChildProcess => {
+      const proc = new EventEmitter() as EventEmitter & {
+        stdin: { end: () => void };
+        stderr: EventEmitter & { setEncoding: () => void };
+      };
+      const stderrEmitter = new EventEmitter() as EventEmitter & { setEncoding: () => void };
+      stderrEmitter.setEncoding = () => undefined;
+      proc.stderr = stderrEmitter;
+      proc.stdin = {
+        end: () => {
+          stderrEmitter.emit('data', 'bad store');
+          queueMicrotask(() => proc.emit('close', 1));
+        },
+      };
+      return proc as unknown as ChildProcess;
+    };
+
+    await expect(rotateTirionAuthKey({ apiKey: 'secret-token-3', spawnFn: failSpawn })).rejects.toThrow(/bad store/);
   });
 });

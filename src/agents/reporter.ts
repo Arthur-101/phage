@@ -32,6 +32,7 @@ const TIMELINE_EVENTS: ReadonlySet<string> = new Set([
   'mutant_retry',
   'mutant_skipped',
   'crash_recovered',
+  'provider_key_rotated',
   'budget_stopped',
   'time_cutoff',
   'circuit_breaker_tripped',

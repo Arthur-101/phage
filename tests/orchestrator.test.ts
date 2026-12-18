@@ -441,4 +441,87 @@ describe('runNightShift', () => {
       runNightShift({ ...h.options, runScoutFn: failingScout }),
     ).rejects.toThrow(/Stryker exited with code 1|Scout workflow finished/i);
   });
+
+  it('rotates configured Tirion API keys on rate-limit errors without leaking secrets or tripping breaker', async () => {
+    const dir = makeTempDir();
+    const state = scoutedState(dir, [makeMutant('m-1')]);
+    const rotatedCalls: Array<{ apiKey: string; providerProfile?: string }> = [];
+    let engCalls = 0;
+
+    const h = makeHarness({
+      dir,
+      state,
+      engineer: (opts) => {
+        const engOpts = opts as { state: ShiftState; mutant: MutantItem };
+        engCalls += 1;
+        const queue = engOpts.state.queue.map((item) =>
+          item.id === engOpts.mutant.id
+            ? { ...item, status: 'verifying' as const, attempts: item.attempts + 1 }
+            : item,
+        );
+        const updatedState = { ...engOpts.state, queue };
+        const updatedMutant = queue[0] ?? engOpts.mutant;
+        if (engCalls === 1) {
+          return Promise.resolve({
+            state: updatedState,
+            mutant: updatedMutant,
+            prompt: 'test prompt',
+            memoryHints: [],
+            budgetBlocked: false,
+            workerResult: {
+              success: false,
+              exitCode: 1,
+              changedFiles: ['tests/a.test.ts'],
+              unauthorizedFiles: [],
+              rolledBack: true,
+              stdout: '',
+              stderr: '',
+              failureReason: 'rejected request (rate_limit_error): free_tier_limit_reached',
+            },
+          });
+        }
+        return Promise.resolve({
+          state: updatedState,
+          mutant: updatedMutant,
+          prompt: 'test prompt',
+          memoryHints: [],
+          budgetBlocked: false,
+          workerResult: {
+            success: true,
+            exitCode: 0,
+            changedFiles: ['tests/a.test.ts'],
+            unauthorizedFiles: [],
+            rolledBack: false,
+            stdout: '',
+            stderr: '',
+          },
+        });
+      },
+      extra: {
+        tirionApiKeys: ['secret-key-one', 'secret-key-two'],
+        tirionProviderProfile: 'tokenharbor',
+        rotateTirionKeyFn: (opts) => {
+          rotatedCalls.push(opts);
+          return Promise.resolve();
+        },
+      },
+    });
+
+    const result = await runNightShift(h.options);
+
+    expect(result.stopReason).toBe('empty_queue');
+    expect(result.processedCycles).toBe(1);
+    expect(engCalls).toBe(2);
+    expect(h.runGatekeeperFn).toHaveBeenCalledTimes(1);
+    expect(rotatedCalls).toEqual([
+      { apiKey: 'secret-key-one', providerProfile: 'tokenharbor' },
+      { apiKey: 'secret-key-two', providerProfile: 'tokenharbor' },
+    ]);
+    const events = readEvents(h.auditLogPath);
+    const rotEvent = events.find((e) => e.event === 'provider_key_rotated');
+    expect(rotEvent?.details).toEqual({ keySlot: 2, totalKeys: 2 });
+    expect(JSON.stringify(events)).not.toContain('secret-key-one');
+    expect(JSON.stringify(events)).not.toContain('secret-key-two');
+    expect(result.state.queue[0]?.attempts).toBe(1);
+  });
 });

@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { getChangedFiles, resetTargetWorkspace } from './git.js';
 
 export const DEFAULT_TIRION_TIMEOUT_MS = 300_000;
@@ -136,6 +136,7 @@ export function buildTirionInvocation(options: RunTirionWorkerOptions): TirionIn
     'result-json',
     '--timeout',
     String(timeoutSeconds),
+    '--no-memory-auto-save',
   ];
   if (options.reasoningEffort) {
     args.push('--reasoning-effort', options.reasoningEffort);
@@ -294,6 +295,72 @@ function commandFailureReason(outcome: CommandOutcome): string {
   const detail = [outcome.stderr.trim(), outcome.stdout.trim()].filter(Boolean).join('\n');
   const suffix = detail ? `: ${detail}` : '';
   return `Tirion exited with code ${String(outcome.exitCode)}${suffix}`;
+}
+
+const QUOTA_ERROR_MARKERS = [
+  'free_tier_limit_reached',
+  'rate_limit_error',
+  'insufficient_quota',
+  'too many requests',
+  'free allowance',
+];
+
+/**
+ * Returns true when a worker failure reason reflects provider rate-limit or free-quota exhaustion.
+ */
+export function isProviderQuotaError(message: string | undefined): boolean {
+  if (message === undefined || message.length === 0) {
+    return false;
+  }
+  const lowered = message.toLowerCase();
+  return QUOTA_ERROR_MARKERS.some((marker) => lowered.includes(marker));
+}
+
+export type RotateTirionAuthKeyOptions = {
+  apiKey: string;
+  providerProfile?: string;
+  command?: string;
+  spawnFn?: (
+    command: string,
+    args: readonly string[],
+    options: { shell: boolean; stdio: ['pipe', 'ignore', 'pipe'] },
+  ) => ChildProcess;
+};
+
+/**
+ * Stores a Tirion provider credential over stdin so the key never appears on argv or logs.
+ */
+export async function rotateTirionAuthKey(options: RotateTirionAuthKeyOptions): Promise<void> {
+  const trimmedKey = options.apiKey.trim();
+  if (trimmedKey.length === 0) {
+    throw new Error('Cannot rotate to an empty Tirion API key.');
+  }
+  const profile = options.providerProfile ?? 'tokenharbor';
+  const command = options.command ?? 'tirion';
+  const spawner = options.spawnFn ?? spawn;
+  await new Promise<void>((resolve, reject) => {
+    const child = spawner(command, ['auth', 'set', profile], {
+      shell: false,
+      stdio: ['pipe', 'ignore', 'pipe'],
+    });
+    let stderr = '';
+    child.stderr?.setEncoding('utf8');
+    child.stderr?.on('data', (chunk: string) => {
+      if (stderr.length < 4096) stderr += chunk;
+    });
+    child.once('error', (err) => {
+      reject(err instanceof Error ? err : new Error(String(err)));
+    });
+    child.once('close', (code) => {
+      if (code === 0) {
+        resolve();
+        return;
+      }
+      const detail = stderr.trim();
+      reject(new Error(`tirion auth set exited with code ${String(code)}${detail ? `: ${detail}` : ''}`));
+    });
+    child.stdin?.end(`${trimmedKey}\n`);
+  });
 }
 
 export async function runTirionWorker(options: RunTirionWorkerOptions): Promise<TirionWorkerResult> {

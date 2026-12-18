@@ -27,6 +27,11 @@ import {
   type ShiftState,
 } from './state/checkpoint.js';
 import { resetTargetWorkspace } from './tools/git.js';
+import {
+  isProviderQuotaError,
+  rotateTirionAuthKey,
+  type RotateTirionAuthKeyOptions,
+} from './tools/tirion.js';
 import type { SonarConfig } from './tools/sonarqube.js';
 import { runScout, type ScoutOptions, type ScoutResult } from './agents/scout.js';
 import { runEngineer, type EngineerOptions, type EngineerResult } from './agents/engineer.js';
@@ -84,6 +89,8 @@ export type RunNightShiftOptions = {
   budget?: Pick<OmegaSpendBudgetPolicy, 'maxRunTokens' | 'maxRunUsd'>;
   reasoningEffort?: 'low' | 'medium' | 'high' | 'max';
   workerTimeoutMs?: number;
+  tirionApiKeys?: readonly string[];
+  tirionProviderProfile?: string;
   testConfig?: GatekeeperTestConfig;
   signal?: AbortSignal;
   now?: () => Date;
@@ -93,6 +100,7 @@ export type RunNightShiftOptions = {
   generateReportFn?: (opts: GenerateMorningReportOptions) => GenerateMorningReportResult;
   reconcileFn?: typeof reconcileOnStartup;
   rollbackTargetFn?: (dir: string) => Promise<void>;
+  rotateTirionKeyFn?: (opts: RotateTirionAuthKeyOptions) => Promise<void>;
 };
 
 export type RunNightShiftResult = {
@@ -316,6 +324,7 @@ type ResolvedDeps = {
   generateReport: (opts: GenerateMorningReportOptions) => GenerateMorningReportResult;
   reconcile: typeof reconcileOnStartup;
   rollback: (dir: string) => Promise<void>;
+  rotateTirionKey: (opts: RotateTirionAuthKeyOptions) => Promise<void>;
 };
 
 function resolveDeps(options: RunNightShiftOptions): ResolvedDeps {
@@ -327,6 +336,7 @@ function resolveDeps(options: RunNightShiftOptions): ResolvedDeps {
     generateReport: options.generateReportFn ?? generateMorningReport,
     reconcile: options.reconcileFn ?? reconcileOnStartup,
     rollback: options.rollbackTargetFn ?? resetTargetWorkspace,
+    rotateTirionKey: options.rotateTirionKeyFn ?? rotateTirionAuthKey,
   };
 }
 
@@ -467,6 +477,8 @@ type LoopContext = {
   feedbackByMutantId: Map<string, string>;
   processedCycles: number;
   consecutiveInfraFailures: number;
+  tirionApiKeys: readonly string[];
+  activeKeyIndex: number;
   workflowTraceIds: string[];
   currentState: ShiftState;
   lastEngineerResult?: EngineerResult;
@@ -583,7 +595,53 @@ async function recoverFromInfraFailure(
   return recovered;
 }
 
-type CycleOutcome = { kind: 'progress' } | { kind: 'infra'; reason: string };
+type CycleOutcome = { kind: 'progress' } | { kind: 'infra'; reason: string } | { kind: 'rotated' };
+
+async function tryRotateTirionKey(
+  loop: LoopContext,
+  state: ShiftState,
+  mutant: MutantItem,
+  reason: string,
+): Promise<ShiftState | undefined> {
+  if (!isProviderQuotaError(reason)) {
+    return undefined;
+  }
+  const nextIndex = loop.activeKeyIndex + 1;
+  const nextKey = loop.tirionApiKeys[nextIndex];
+  if (nextKey === undefined) {
+    return undefined;
+  }
+  try {
+    const rotateOptions: RotateTirionAuthKeyOptions = { apiKey: nextKey };
+    if (loop.options.tirionProviderProfile !== undefined) {
+      rotateOptions.providerProfile = loop.options.tirionProviderProfile;
+    }
+    await loop.deps.rotateTirionKey(rotateOptions);
+  } catch {
+    return undefined;
+  }
+  loop.activeKeyIndex = nextIndex;
+  await loop.deps.rollback(loop.options.targetRepoDir);
+  const queue = state.queue.map((item) =>
+    item.id === mutant.id
+      ? { ...item, status: 'pending' as const, attempts: Math.max(0, item.attempts - 1) }
+      : item,
+  );
+  const rotatedState: ShiftState = { ...state, queue, updatedAt: loop.deps.now().toISOString() };
+  saveStateAtomic(loop.paths.statePath, rotatedState);
+  logEvent(
+    loop.paths,
+    'system',
+    'provider_key_rotated',
+    {
+      mutantId: mutant.id,
+      reason: 'Provider rate limit or free quota reached; rotated to next configured credential.',
+      details: { keySlot: nextIndex + 1, totalKeys: loop.tirionApiKeys.length },
+    },
+    loop.deps.now(),
+  );
+  return rotatedState;
+}
 
 type CycleResults = {
   engineer: EngineerResult | undefined;
@@ -641,6 +699,13 @@ async function runMutantCycle(
     logEvent(loop.paths, 'system', 'budget_stopped', { mutantId: mutant.id }, loop.deps.now());
     return { state: engineer.state, outcome: { kind: 'progress' }, stopReason: 'budget_exceeded' };
   }
+  if (engineer !== undefined && engineer.workerResult !== undefined && !engineer.workerResult.success) {
+    const reason = engineer.workerResult.failureReason ?? 'Engineer worker failed.';
+    const rotated = await tryRotateTirionKey(loop, engineer.state, mutant, reason);
+    if (rotated !== undefined) {
+      return { state: rotated, outcome: { kind: 'rotated' } };
+    }
+  }
   if (engineer !== undefined && isInfraFailure(engineer)) {
     const reason = engineer.workerResult?.failureReason ?? 'Engineer worker failed.';
     const recovered = await recoverFromInfraFailure(loop, engineer.state, mutant, reason);
@@ -662,6 +727,10 @@ async function runMutantCycle(
 }
 
 function applyCycleResult(loop: LoopContext, cycle: { outcome: CycleOutcome }): NightShiftStopReason | undefined {
+  if (cycle.outcome.kind === 'rotated') {
+    loop.consecutiveInfraFailures = 0;
+    return undefined;
+  }
   loop.processedCycles += 1;
   if (cycle.outcome.kind === 'progress') {
     loop.consecutiveInfraFailures = 0;
@@ -727,6 +796,8 @@ function createRuntimeContext(
     feedbackByMutantId: new Map<string, string>(),
     processedCycles: 0,
     consecutiveInfraFailures: 0,
+    tirionApiKeys: (options.tirionApiKeys ?? []).filter((key) => key.trim().length > 0),
+    activeKeyIndex: 0,
     workflowTraceIds,
     currentState: initialState,
   };
@@ -757,8 +828,12 @@ function createRuntimeContext(
         const engResult = await deps.runEngineer(buildEngineerOptions(context, context.currentState, mutant));
         context.lastEngineerResult = engResult;
         context.currentState = engResult.state;
+        const quotaBlocked =
+          engResult.workerResult !== undefined &&
+          !engResult.workerResult.success &&
+          isProviderQuotaError(engResult.workerResult.failureReason);
         return {
-          proceedToGatekeeper: !engResult.budgetBlocked && !isInfraFailure(engResult),
+          proceedToGatekeeper: !engResult.budgetBlocked && !isInfraFailure(engResult) && !quotaBlocked,
           budgetBlocked: engResult.budgetBlocked,
           mutantId: mutant.id,
         };
@@ -827,6 +902,13 @@ export async function runNightShift(options: RunNightShiftOptions): Promise<RunN
 
   const opened = await openShift(options, deps, paths, recoveredMutantIds);
   const loop = createRuntimeContext(options, deps, paths, opened);
+  if (loop.tirionApiKeys[0] !== undefined) {
+    const initialRotate: RotateTirionAuthKeyOptions = { apiKey: loop.tirionApiKeys[0] };
+    if (options.tirionProviderProfile !== undefined) {
+      initialRotate.providerProfile = options.tirionProviderProfile;
+    }
+    await deps.rotateTirionKey(initialRotate);
+  }
   logEvent(paths, 'system', 'shift_started', { details: { mode: options.mode } }, deps.now());
 
   if (!opened.scoutCompleted) {

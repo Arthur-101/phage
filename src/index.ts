@@ -252,6 +252,16 @@ export function parseShiftCliArgs(
   if (workerTimeoutMs !== undefined) options.workerTimeoutMs = workerTimeoutMs;
   const effort = parseReasoningEffort(flags.value('--reasoning-effort') ?? envValue(env, 'PHAGE_REASONING_EFFORT'));
   if (effort !== undefined) options.reasoningEffort = effort;
+  const tirionKeysRaw = envValue(env, 'PHAGE_TIRION_API_KEYS');
+  if (tirionKeysRaw !== undefined) {
+    const parsedKeys = tirionKeysRaw
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0);
+    if (parsedKeys.length > 0) options.tirionApiKeys = parsedKeys;
+  }
+  const tirionProfile = envValue(env, 'PHAGE_TIRION_PROVIDER_PROFILE');
+  if (tirionProfile !== undefined) options.tirionProviderProfile = tirionProfile;
 
   applyBudgetOptions(options, flags, env);
   applyTargetSonarOptions(options, flags, env);
