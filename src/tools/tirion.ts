@@ -120,8 +120,29 @@ export function buildTirionTestPrompt(input: TirionPromptInput): string {
     '- Write meaningful behavioral assertions that kill the mutant (fail on the mutated code, pass on the original code).',
     '- Do not delete existing tests.',
     '- On Windows, invoke tests directly (e.g., node ./node_modules/... or npm.cmd/npx.cmd rather than npm/npx PowerShell shims).',
+    '- Non-interactive shell rules: run ONLY a single simple test command (no ; && || chaining, no | pipes, no redirects, no node -e / inline eval); e.g. `node ./node_modules/jest/bin/jest.js ' +
+      input.testFile +
+      '`.',
+    '- Do NOT run git commands or inspect reports/mutation.json; all mutant context is already provided above.',
     '- Run the target tests and verify they pass before finishing.',
   ].join('\n');
+}
+
+const STRIPPED_CHILD_ENV_KEYS = new Set([
+  'PHAGE_TIRION_API_KEYS',
+  'TOKENHARBOR_API_KEY',
+  'SONAR_TOKEN',
+  'TARGET_SONAR_TOKEN',
+]);
+
+function buildSanitizedChildEnv(overrides?: Record<string, string | undefined>): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!STRIPPED_CHILD_ENV_KEYS.has(key)) {
+      env[key] = value;
+    }
+  }
+  return { ...env, ...overrides };
 }
 
 export function buildTirionInvocation(options: RunTirionWorkerOptions): TirionInvocation {
@@ -144,7 +165,7 @@ export function buildTirionInvocation(options: RunTirionWorkerOptions): TirionIn
   return {
     command: options.command ?? 'tirion',
     args,
-    env: { ...process.env, ...options.env },
+    env: buildSanitizedChildEnv(options.env),
     shell: false,
     timeoutMs,
   };
@@ -290,9 +311,39 @@ async function inspectChanges(
   }
 }
 
+const MAX_FAILURE_REASON_CHARS = 1_500;
+
+function compactTelemetryText(raw: string): string {
+  const kept: string[] = [];
+  let parsedError: string | undefined;
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      const obj = tryParseObject(trimmed);
+      if (obj !== undefined) {
+        const err = obj['error'];
+        if (typeof err === 'string' && err.length > 0) parsedError = err;
+        continue;
+      }
+    }
+    kept.push(line);
+  }
+  const errText = parsedError;
+  if (errText !== undefined && !kept.some((line) => line.includes(errText))) {
+    kept.push(`error: ${errText}`);
+  }
+  const combined = kept.join('\n').trim();
+  if (combined.length <= MAX_FAILURE_REASON_CHARS) {
+    return combined;
+  }
+  return `${combined.slice(0, MAX_FAILURE_REASON_CHARS)}... [truncated]`;
+}
+
 function commandFailureReason(outcome: CommandOutcome): string {
   if (outcome.errorMessage) return `Tirion command failed: ${outcome.errorMessage}`;
-  const detail = [outcome.stderr.trim(), outcome.stdout.trim()].filter(Boolean).join('\n');
+  const rawDetail = [outcome.stderr.trim(), outcome.stdout.trim()].filter(Boolean).join('\n');
+  const detail = compactTelemetryText(rawDetail);
   const suffix = detail ? `: ${detail}` : '';
   return `Tirion exited with code ${String(outcome.exitCode)}${suffix}`;
 }

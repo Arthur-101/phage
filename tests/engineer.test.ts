@@ -318,4 +318,23 @@ describe('runEngineer', () => {
     expect(events[1]?.reason).toBe('Tirion exited with code 1: boom');
     expect(loadState(options.statePath)?.queue[0]?.status).toBe('verifying');
   });
+
+  it('bounds oversized retry feedback so Windows CreateProcess arguments stay compact', async () => {
+    const dir = makeTempDir();
+    const mutant = makeMutant();
+    const state = makeState(dir, [mutant]);
+    const options = baseOptions(dir, state, mutant);
+    const ensureBranch = vi.fn<EngineerBranchEnsurer>(() => Promise.resolve({ branch: mutant.branch, created: false }));
+    const runWorker = vi.fn<EngineerWorkerInvoker>(() => Promise.resolve(makeWorkerResult()));
+
+    const result = await runEngineer({
+      ...options,
+      previousFailureFeedback: 'Z'.repeat(5_000),
+      runWorker,
+      ensureBranch,
+    });
+
+    expect(result.prompt.length).toBeLessThan(3_500);
+    expect(result.prompt).toContain('... [truncated]');
+  });
 });

@@ -26,6 +26,9 @@ const UNAVAILABLE_SOURCE_EXCERPT = '// Source file unavailable';
 const MISSING_TEST_FILE_SNIPPET = '(New test file to be created)';
 const TEST_HEAD_LINES = 20;
 const MAX_MEMORY_HINTS = 3;
+const MAX_MEMORY_HINT_CHARS = 280;
+const MAX_FEEDBACK_CHARS = 1_200;
+const MAX_TEST_SNIPPET_CHARS = 4_000;
 const MEMORY_SCOPE = 'workspace';
 
 export type EngineerWorkerInvoker = (options: RunTirionWorkerOptions) => Promise<TirionWorkerResult>;
@@ -149,16 +152,23 @@ function nonEmpty(value: string | undefined): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+function clampText(text: string, maxChars: number): string {
+  if (text.length <= maxChars) {
+    return text;
+  }
+  return `${text.slice(0, maxChars)}... [truncated]`;
+}
+
 function buildExtraSections(testSnippet: string, memoryHints: readonly string[], feedback: string | undefined): string[] {
-  const sections = ['', 'Existing test context:', '```', testSnippet, '```'];
+  const sections = ['', 'Existing test context:', '```', clampText(testSnippet, MAX_TEST_SNIPPET_CHARS), '```'];
   if (memoryHints.length > 0) {
     sections.push('', 'Memory hints from previous shifts:');
     for (const hint of memoryHints) {
-      sections.push(`- ${hint}`);
+      sections.push(`- ${clampText(hint, MAX_MEMORY_HINT_CHARS)}`);
     }
   }
   if (feedback !== undefined) {
-    sections.push('', 'Previous attempt failed, address this feedback:', feedback);
+    sections.push('', 'Previous attempt failed, address this feedback:', clampText(feedback, MAX_FEEDBACK_CHARS));
   }
   return sections;
 }

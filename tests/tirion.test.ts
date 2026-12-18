@@ -251,6 +251,44 @@ describe('runTirionWorker', () => {
     expect(resetWorkspace).toHaveBeenCalledTimes(1);
   });
 
+  it('strips huge result-json telemetry from failure reasons and isolates secret env vars', async () => {
+    const prevKeys = process.env['PHAGE_TIRION_API_KEYS'];
+    const prevSonar = process.env['SONAR_TOKEN'];
+    process.env['PHAGE_TIRION_API_KEYS'] = 'secret-a,secret-b';
+    process.env['SONAR_TOKEN'] = 'secret-sonar';
+    try {
+      const invocation = buildTirionInvocation({ targetRepoDir: REPO_DIR, prompt: 'test prompt' });
+      expect(invocation.env['PHAGE_TIRION_API_KEYS']).toBeUndefined();
+      expect(invocation.env['SONAR_TOKEN']).toBeUndefined();
+      expect(invocation.args.join(' ')).toContain('fail-on-ask');
+
+      const hugeTelemetry = JSON.stringify({
+        schema_version: 1,
+        outcome: { status: 'failed' },
+        error: 'rate_limit_error: quota reached',
+        padding: 'x'.repeat(20_000),
+      });
+      const runnerImpl: TirionCommandRunner = () =>
+        Promise.resolve({ stdout: `tirion: failed\n${hugeTelemetry}`, stderr: '', exitCode: 1 });
+      const result = await runTirionWorker(
+        makeWorkerOptions(
+          vi.fn(runnerImpl),
+          vi.fn(() => Promise.resolve([])),
+          vi.fn(() => Promise.resolve()),
+        ),
+      );
+      expect(result.success).toBe(false);
+      expect(result.failureReason?.length).toBeLessThan(1_800);
+      expect(result.failureReason).toContain('rate_limit_error: quota reached');
+      expect(result.failureReason).not.toContain('xxxx');
+    } finally {
+      if (prevKeys === undefined) delete process.env['PHAGE_TIRION_API_KEYS'];
+      else process.env['PHAGE_TIRION_API_KEYS'] = prevKeys;
+      if (prevSonar === undefined) delete process.env['SONAR_TOKEN'];
+      else process.env['SONAR_TOKEN'] = prevSonar;
+    }
+  });
+
   it('fails without rollback when no files changed', async () => {
     const runnerImpl: TirionCommandRunner = () => Promise.resolve({ stdout: '{}', stderr: '', exitCode: 0 });
     const runCommand = vi.fn(runnerImpl);
