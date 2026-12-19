@@ -109,6 +109,10 @@ describe('buildTirionInvocation', () => {
       '--timeout',
       '300',
       '--no-memory-auto-save',
+      '--deny-tool',
+      'shell',
+      '--deny-tool',
+      'memory',
     ]);
   });
 

@@ -119,12 +119,11 @@ export function buildTirionTestPrompt(input: TirionPromptInput): string {
     '- NEVER modify production files under src/**/*.ts, package.json, tsconfig.json, ESLint config, or Stryker config.',
     '- Write meaningful behavioral assertions that kill the mutant (fail on the mutated code, pass on the original code).',
     '- Do not delete existing tests.',
-    '- On Windows, invoke tests directly (e.g., node ./node_modules/... or npm.cmd/npx.cmd rather than npm/npx PowerShell shims).',
-    '- Non-interactive shell rules: run ONLY a single simple test command (no ; && || chaining, no | pipes, no redirects, no node -e / inline eval); e.g. `node ./node_modules/jest/bin/jest.js ' +
+    '- Shell and memory tools are disabled in headless mode; do NOT run shell commands, tests, git, or memory tools. The Gatekeeper agent runs Jest, Stryker, lint, and typecheck automatically after you finish.',
+    '- Do NOT read package.json, jest.config.js, tsconfig.json, stryker.config.mjs, reports/mutation.json, or node_modules/.',
+    '- Work directly from the source excerpt and test context below; read extra slices only if genuinely missing, apply one focused edit to ' +
       input.testFile +
-      '`.',
-    '- Do NOT run git commands or inspect reports/mutation.json; all mutant context is already provided above.',
-    '- Run the target tests and verify they pass before finishing.',
+      ', and stop immediately.',
   ].join('\n');
 }
 
@@ -158,6 +157,10 @@ export function buildTirionInvocation(options: RunTirionWorkerOptions): TirionIn
     '--timeout',
     String(timeoutSeconds),
     '--no-memory-auto-save',
+    '--deny-tool',
+    'shell',
+    '--deny-tool',
+    'memory',
   ];
   if (options.reasoningEffort) {
     args.push('--reasoning-effort', options.reasoningEffort);
