@@ -482,122 +482,271 @@ export function renderMorningReportMarkdown(data: MorningReportData): string {
 }
 
 const REPORT_STYLE = [
-  ':root { color-scheme: dark; }',
-  'body { margin: 0; padding: 32px; background: #0f172a; color: #e2e8f0;',
-  "  font-family: 'Segoe UI', system-ui, sans-serif; line-height: 1.5; }",
-  'h1, h2 { font-weight: 600; letter-spacing: -0.01em; }',
-  'h1 { margin: 0 0 8px; font-size: 26px; color: #f8fafc; }',
-  'h2 { margin: 32px 0 12px; font-size: 18px; color: #93c5fd; }',
-  '.banner { display: flex; flex-wrap: wrap; gap: 16px; padding: 20px; border-radius: 12px;',
-  '  background: #1e293b; border: 1px solid #334155; }',
-  '.metric { min-width: 160px; }',
-  '.metric span { display: block; font-size: 12px; text-transform: uppercase; color: #94a3b8; }',
-  '.metric strong { font-size: 22px; color: #f1f5f9; }',
-  'table { width: 100%; border-collapse: collapse; background: #1e293b; border-radius: 10px; overflow: hidden; }',
-  'th, td { padding: 10px 12px; text-align: left; font-size: 13px; border-bottom: 1px solid #334155; }',
-  'th { background: #273449; color: #cbd5f5; font-weight: 600; }',
-  'code { font-family: ui-monospace, Consolas, monospace; color: #fca5a5; }',
-  '.branch { margin-bottom: 20px; padding: 16px; border-radius: 10px; background: #1e293b;',
-  '  border: 1px solid #334155; }',
-  '.branch h3 { margin: 0 0 4px; font-size: 15px; color: #a7f3d0; }',
-  '.review { margin: 0 0 12px; font-size: 13px; color: #94a3b8; }',
-  '.timeline { list-style: none; padding: 0; }',
-  '.timeline li { padding: 8px 0; border-bottom: 1px dashed #334155; font-size: 13px; }',
-  '.ts { color: #94a3b8; margin-right: 8px; }',
-  '.event { color: #fbbf24; font-weight: 600; }',
+  ':root { color-scheme: dark; --bg: #0b1120; --surface: #131c31; --surface-2: #1b2640;',
+  '  --border: #283552; --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8;',
+  '  --green: #34d399; --amber: #fbbf24; --red: #f87171; --violet: #c084fc; }',
+  '* { box-sizing: border-box; }',
+  'body { margin: 0; padding: 28px 20px 64px; background: radial-gradient(circle at top right, #172554 0%, var(--bg) 42%);',
+  "  color: var(--text); font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; line-height: 1.5; }",
+  '.wrap { max-width: 1180px; margin: 0 auto; }',
+  '.header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 16px;',
+  '  padding-bottom: 20px; border-bottom: 1px solid var(--border); margin-bottom: 24px; }',
+  '.eyebrow { font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--accent); font-weight: 600; margin-bottom: 6px; }',
+  'h1 { margin: 0 0 8px; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; color: #f8fafc; }',
+  '.meta { margin: 0; font-size: 13px; color: var(--muted); }',
+  '.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }',
+  '.search { background: var(--surface); border: 1px solid var(--border); color: var(--text); border-radius: 8px;',
+  '  padding: 8px 12px; font-size: 13px; min-width: 220px; outline: none; }',
+  '.search:focus { border-color: var(--accent); }',
+  '.btn { background: var(--surface-2); border: 1px solid var(--border); color: var(--text); border-radius: 8px;',
+  '  padding: 8px 12px; font-size: 12px; font-weight: 600; cursor: pointer; transition: border-color 0.15s, background 0.15s; }',
+  '.btn:hover { border-color: var(--accent); background: #233152; }',
+  'details.section { margin-bottom: 18px; border: 1px solid var(--border); border-radius: 14px; background: rgba(19, 28, 49, 0.92); overflow: hidden; }',
+  'details.section > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;',
+  '  padding: 16px 20px; cursor: pointer; user-select: none; background: rgba(27, 38, 64, 0.65); transition: background 0.15s; }',
+  'details.section > summary:hover { background: rgba(35, 49, 82, 0.85); }',
+  'details.section > summary::-webkit-details-marker { display: none; }',
+  '.sec-title { display: flex; align-items: center; gap: 10px; }',
+  '.sec-title h2 { margin: 0; font-size: 16px; font-weight: 600; color: #f1f5f9; letter-spacing: -0.01em; }',
+  '.chev { display: inline-block; width: 10px; height: 10px; border-right: 2px solid var(--accent); border-bottom: 2px solid var(--accent);',
+  '  transform: rotate(-45deg); transition: transform 0.2s ease; flex-shrink: 0; margin-right: 4px; }',
+  'details[open] > summary .chev { transform: rotate(45deg); }',
+  '.section-body { padding: 18px 20px; border-top: 1px solid var(--border); }',
+  '.banner { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }',
+  '.metric { padding: 14px 16px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }',
+  '.metric span { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 4px; }',
+  '.metric strong { font-size: 20px; font-weight: 700; color: #f8fafc; }',
+  '.metric.accent strong { color: var(--green); }',
+  '.progress-wrap { margin-top: 16px; padding: 12px 16px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }',
+  '.progress-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 8px; }',
+  '.progress-track { position: relative; height: 10px; border-radius: 999px; background: #0f172a; overflow: hidden; }',
+  '.progress-base { position: absolute; left: 0; top: 0; bottom: 0; background: #475569; }',
+  '.progress-fill { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #0ea5e9, #34d399); border-radius: 999px; }',
+  '.window { margin: 14px 0 0; font-size: 12px; color: var(--muted); }',
+  '.badge { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 11px;',
+  '  font-weight: 600; background: rgba(56, 189, 248, 0.14); color: var(--accent); border: 1px solid rgba(56, 189, 248, 0.3); }',
+  '.badge.green { background: rgba(52, 211, 153, 0.14); color: var(--green); border-color: rgba(52, 211, 153, 0.3); }',
+  '.badge.amber { background: rgba(251, 191, 36, 0.14); color: var(--amber); border-color: rgba(251, 191, 36, 0.3); }',
+  '.badge.slate { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; border-color: rgba(148, 163, 184, 0.3); }',
+  '.badge.violet { background: rgba(192, 132, 252, 0.14); color: var(--violet); border-color: rgba(192, 132, 252, 0.3); }',
+  '.badge.red { background: rgba(248, 113, 113, 0.14); color: var(--red); border-color: rgba(248, 113, 113, 0.3); }',
+  'details.branch { margin-bottom: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); overflow: hidden; }',
+  'details.branch:last-child { margin-bottom: 0; }',
+  'details.branch > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;',
+  '  padding: 12px 16px; cursor: pointer; user-select: none; }',
+  'details.branch > summary:hover { background: #233152; }',
+  'details.branch > summary::-webkit-details-marker { display: none; }',
+  '.branch-head { display: flex; align-items: center; gap: 10px; min-width: 0; }',
+  '.branch h3 { margin: 0; font-size: 14px; font-weight: 600; color: #a7f3d0; font-family: ui-monospace, Consolas, monospace; word-break: break-all; }',
+  '.branch-body { padding: 12px 16px 16px; border-top: 1px solid var(--border); background: #10182b; }',
+  '.review-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }',
+  '.review { margin: 0; font-size: 12px; color: var(--muted); }',
+  '.copy-btn { background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 6px;',
+  '  padding: 4px 10px; font-size: 11px; cursor: pointer; }',
+  '.copy-btn:hover { color: #fff; border-color: var(--accent); }',
+  '.table-wrap { overflow-x: auto; border-radius: 8px; border: 1px solid var(--border); }',
+  'table { width: 100%; border-collapse: collapse; background: var(--surface); }',
+  'th, td { padding: 9px 12px; text-align: left; font-size: 12.5px; border-bottom: 1px solid var(--border); vertical-align: top; }',
+  'tr:last-child td { border-bottom: none; }',
+  'tbody tr:hover { background: rgba(56, 189, 248, 0.05); }',
+  'th { background: #18233c; color: #cbd5f5; font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; }',
+  'code { font-family: ui-monospace, Consolas, monospace; color: #fda4af; font-size: 12px; }',
+  '.commit { color: #93c5fd; word-break: break-all; }',
+  '.timeline { list-style: none; padding: 0; margin: 0; max-height: 520px; overflow-y: auto; }',
+  '.timeline li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 4px; border-bottom: 1px dashed var(--border); font-size: 12.5px; }',
+  '.timeline li:last-child { border-bottom: none; }',
+  '.ts { color: var(--muted); font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }',
+  '.reason { color: #cbd5e1; width: 100%; padding-left: 8px; border-left: 2px solid var(--border); margin-top: 2px; word-break: break-word; }',
+  '.hidden { display: none !important; }',
+  '.empty { margin: 0; color: var(--muted); font-size: 13px; }',
 ].join('\n');
 
-function metricHtml(label: string, value: string): string {
-  return `<div class="metric"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
+const REPORT_SCRIPT = [
+  '(() => {',
+  '  const expandBtn = document.getElementById("expand-all");',
+  '  const collapseBtn = document.getElementById("collapse-all");',
+  '  const searchInput = document.getElementById("filter-input");',
+  '  const allDetails = () => Array.from(document.querySelectorAll("details"));',
+  '  if (expandBtn) expandBtn.addEventListener("click", () => { for (const d of allDetails()) d.open = true; });',
+  '  if (collapseBtn) collapseBtn.addEventListener("click", () => { for (const d of allDetails()) d.open = false; });',
+  '  for (const btn of document.querySelectorAll(".copy-btn")) {',
+  '    btn.addEventListener("click", () => {',
+  '      const cmd = btn.getAttribute("data-copy") || "";',
+  '      if (navigator.clipboard && navigator.clipboard.writeText) {',
+  '        navigator.clipboard.writeText(cmd).then(() => {',
+  '          const orig = btn.textContent;',
+  '          btn.textContent = "Copied!";',
+  '          setTimeout(() => { btn.textContent = orig; }, 1200);',
+  '        }).catch(() => {});',
+  '      }',
+  '    });',
+  '  }',
+  '  if (searchInput) {',
+  '    searchInput.addEventListener("input", () => {',
+  '      const q = searchInput.value.trim().toLowerCase();',
+  '      for (const row of document.querySelectorAll("[data-filterable]")) {',
+  '        const match = !q || (row.textContent || "").toLowerCase().includes(q);',
+  '        row.classList.toggle("hidden", !match);',
+  '      }',
+  '      for (const br of document.querySelectorAll("details.branch")) {',
+  '        const rows = br.querySelectorAll("tbody tr");',
+  '        const anyVisible = Array.from(rows).some((r) => !r.classList.contains("hidden"));',
+  '        br.classList.toggle("hidden", Boolean(q) && !anyVisible);',
+  '        if (q && anyVisible) br.open = true;',
+  '      }',
+  '      if (q) {',
+  '        for (const sec of document.querySelectorAll("details.section")) {',
+  '          if (sec.querySelector("[data-filterable]:not(.hidden)")) sec.open = true;',
+  '        }',
+  '      }',
+  '    });',
+  '  }',
+  '})();',
+].join('\n');
+
+function metricHtml(label: string, value: string, tone: 'default' | 'accent' = 'default'): string {
+  const cls = tone === 'accent' ? 'metric accent' : 'metric';
+  return `<div class="${cls}"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
+}
+
+function clampPct(value: number): number {
+  return Math.max(0, Math.min(100, value));
 }
 
 function bannerHtml(data: MorningReportData): string {
   const score = `${String(data.initialMutationScore)}% -> ${String(data.currentMutationScore)}%`;
+  const basePct = clampPct(data.initialMutationScore);
+  const currentPct = clampPct(data.currentMutationScore);
   return [
     '<div class="banner">',
     metricHtml('Runtime', data.durationFormatted),
-    metricHtml('Mutation score', score),
-    metricHtml('Score delta', formatDelta(data.scoreDelta)),
-    metricHtml('Killed', String(data.mutantsKilled)),
+    metricHtml('Mutation score', score, 'accent'),
+    metricHtml('Score delta', formatDelta(data.scoreDelta), data.scoreDelta > 0 ? 'accent' : 'default'),
+    metricHtml('Killed', String(data.mutantsKilled), 'accent'),
     metricHtml('Skipped', String(data.mutantsSkipped)),
     metricHtml('Remaining', String(data.mutantsRemaining)),
     metricHtml('Spend', formatBudget(data.spend)),
+    '</div>',
+    '<div class="progress-wrap">',
+    `<div class="progress-head"><span>Baseline ${escapeHtml(String(data.initialMutationScore))}%</span><span>Current ${escapeHtml(String(data.currentMutationScore))}% (${escapeHtml(formatDelta(data.scoreDelta))})</span></div>`,
+    '<div class="progress-track">',
+    `<div class="progress-fill" style="width:${escapeHtml(String(currentPct))}%"></div>`,
+    `<div class="progress-base" style="width:${escapeHtml(String(basePct))}%"></div>`,
+    '</div>',
     '</div>',
   ].join('\n');
 }
 
 function branchHtml(group: KilledBranchGroup): string {
+  const diffCmd = `git diff ${group.branch}`;
   const rows = group.mutants
     .map((mutant) => {
       const commit = mutant.commitHash === undefined ? 'uncommitted' : mutant.commitHash;
       return [
-        '<tr>',
+        '<tr data-filterable>',
         `<td><code>${escapeHtml(`${mutant.file}:${String(mutant.line)}`)}</code></td>`,
         `<td>${escapeHtml(mutant.mutatorName)}</td>`,
         `<td><code>${escapeHtml(mutant.originalCode)}</code> -&gt; <code>${escapeHtml(mutant.mutatedCode)}</code></td>`,
         `<td>${escapeHtml(String(mutant.attempts))}</td>`,
-        `<td><code>${escapeHtml(commit)}</code></td>`,
+        `<td><code class="commit">${escapeHtml(commit)}</code></td>`,
         '</tr>',
       ].join('');
     })
     .join('\n');
   return [
-    '<div class="branch">',
-    `<h3>${escapeHtml(group.branch)} (${escapeHtml(String(group.mutants.length))} killed)</h3>`,
-    `<p class="review">Review with: <code>${escapeHtml(`git diff ${group.branch}`)}</code></p>`,
+    '<details class="branch">',
+    `<summary><div class="branch-head"><span class="chev"></span><h3>${escapeHtml(group.branch)}</h3></div><span class="badge green">${escapeHtml(String(group.mutants.length))} killed</span></summary>`,
+    '<div class="branch-body">',
+    '<div class="review-row">',
+    `<p class="review">Review with: <code>${escapeHtml(diffCmd)}</code></p>`,
+    `<button type="button" class="copy-btn" data-copy="${escapeHtml(diffCmd)}">Copy git diff</button>`,
+    '</div>',
+    '<div class="table-wrap">',
     '<table>',
     '<thead><tr><th>Location</th><th>Mutator</th><th>Mutation</th><th>Attempts</th><th>Commit</th></tr></thead>',
+    `<tbody>${rows}</tbody>`,
+    '</table>',
+    '</div>',
+    '</div>',
+    '</details>',
+  ].join('\n');
+}
+
+function refusedTableHtml(data: MorningReportData): string {
+  if (data.refusedMutants.length === 0) {
+    return '<p class="empty">Nothing was refused or left untouched.</p>';
+  }
+  const rows = data.refusedMutants
+    .map((entry) => {
+      const badgeCls = entry.status === 'skipped' ? 'badge amber' : 'badge slate';
+      return [
+        '<tr data-filterable>',
+        `<td><code>${escapeHtml(entry.id)}</code></td>`,
+        `<td><code>${escapeHtml(`${entry.file}:${String(entry.line)}`)}</code></td>`,
+        `<td>${escapeHtml(entry.mutatorName)}</td>`,
+        `<td>${escapeHtml(String(entry.attempts))}</td>`,
+        `<td><span class="${badgeCls}">${escapeHtml(entry.status)}</span></td>`,
+        `<td>${escapeHtml(entry.reason)}</td>`,
+        '</tr>',
+      ].join('');
+    })
+    .join('\n');
+  return [
+    '<div class="table-wrap">',
+    '<table>',
+    '<thead><tr><th>Mutant</th><th>Location</th><th>Mutator</th><th>Attempts</th><th>Status</th><th>Reason</th></tr></thead>',
     `<tbody>${rows}</tbody>`,
     '</table>',
     '</div>',
   ].join('\n');
 }
 
-function refusedTableHtml(data: MorningReportData): string {
-  if (data.refusedMutants.length === 0) {
-    return '<p>Nothing was refused or left untouched.</p>';
-  }
-  const rows = data.refusedMutants
-    .map((entry) =>
-      [
-        '<tr>',
-        `<td><code>${escapeHtml(entry.id)}</code></td>`,
-        `<td><code>${escapeHtml(`${entry.file}:${String(entry.line)}`)}</code></td>`,
-        `<td>${escapeHtml(entry.mutatorName)}</td>`,
-        `<td>${escapeHtml(String(entry.attempts))}</td>`,
-        `<td>${escapeHtml(entry.status)}</td>`,
-        `<td>${escapeHtml(entry.reason)}</td>`,
-        '</tr>',
-      ].join(''),
-    )
-    .join('\n');
-  return [
-    '<table>',
-    '<thead><tr><th>Mutant</th><th>Location</th><th>Mutator</th><th>Attempts</th><th>Status</th><th>Reason</th></tr></thead>',
-    `<tbody>${rows}</tbody>`,
-    '</table>',
-  ].join('\n');
+function eventBadgeClass(eventName: string): string {
+  if (eventName === 'mutant_killed') return 'badge green';
+  if (eventName === 'mutant_retry' || eventName === 'time_cutoff' || eventName === 'budget_stopped') return 'badge amber';
+  if (eventName === 'provider_key_rotated') return 'badge';
+  if (eventName === 'crash_recovered') return 'badge violet';
+  if (eventName === 'circuit_breaker_tripped') return 'badge red';
+  return 'badge slate';
 }
 
 function timelineHtml(data: MorningReportData): string {
   if (data.timeline.length === 0) {
-    return '<p>No lifecycle events were recorded.</p>';
+    return '<p class="empty">No lifecycle events were recorded.</p>';
   }
   const items = data.timeline
     .map((entry) => {
-      const mutant = entry.mutantId === undefined ? '' : ` [${escapeHtml(entry.mutantId)}]`;
-      const reason = entry.reason === undefined ? '' : ` &mdash; ${escapeHtml(entry.reason)}`;
-      return `<li><span class="ts">${escapeHtml(entry.ts)}</span><span class="event">${escapeHtml(entry.event)}</span>${mutant} <span class="ts">(${escapeHtml(entry.agent)})</span>${reason}</li>`;
+      const mutant = entry.mutantId === undefined ? '' : `<code>${escapeHtml(entry.mutantId)}</code>`;
+      const reason = entry.reason === undefined ? '' : `<div class="reason">${escapeHtml(entry.reason)}</div>`;
+      return `<li data-filterable><span class="ts">${escapeHtml(entry.ts)}</span><span class="${eventBadgeClass(entry.event)}">${escapeHtml(entry.event)}</span>${mutant}<span class="ts">(${escapeHtml(entry.agent)})</span>${reason}</li>`;
     })
     .join('\n');
   return `<ul class="timeline">${items}</ul>`;
 }
 
+function sectionHtml(title: string, badge: string, body: string, openByDefault: boolean): string {
+  const openAttr = openByDefault ? ' open' : '';
+  return [
+    `<details class="section"${openAttr}>`,
+    `<summary><div class="sec-title"><span class="chev"></span><h2>${title}</h2></div>${badge}</summary>`,
+    `<div class="section-body">${body}</div>`,
+    '</details>',
+  ].join('\n');
+}
+
 export function renderMorningReportHtml(data: MorningReportData): string {
   const branchSections =
     data.branchGroups.length === 0
-      ? '<p>No mutants were killed this shift.</p>'
+      ? '<p class="empty">No mutants were killed this shift.</p>'
       : data.branchGroups.map(branchHtml).join('\n');
+  const summaryBody = [
+    bannerHtml(data),
+    '<p class="window">Window: <code>' +
+      escapeHtml(data.startedAt) +
+      '</code> to <code>' +
+      escapeHtml(data.endedAt) +
+      '</code></p>',
+  ].join('\n');
   return [
     '<!DOCTYPE html>',
     '<html lang="en">',
@@ -610,21 +759,47 @@ export function renderMorningReportHtml(data: MorningReportData): string {
     '</style>',
     '</head>',
     '<body>',
+    '<div class="wrap">',
+    '<header class="header">',
+    '<div>',
+    '<div class="eyebrow">Phage Autonomous Night Shift</div>',
     `<h1>Night Shift Morning Report — ${escapeHtml(data.shiftId)}</h1>`,
-    `<p>Target repo: <code>${escapeHtml(data.targetRepoDir)}</code></p>`,
-    '<h2>1. Executive Summary</h2>',
-    bannerHtml(data),
-    '<p>Window: <code>' +
-      escapeHtml(data.startedAt) +
-      '</code> to <code>' +
-      escapeHtml(data.endedAt) +
-      '</code></p>',
-    '<h2>2. Ready-to-Review Branches &amp; Killed Mutants</h2>',
-    branchSections,
-    '<h2>3. What I Refused to Touch</h2>',
-    refusedTableHtml(data),
-    '<h2>4. Crash &amp; Recovery Timeline</h2>',
-    timelineHtml(data),
+    `<p class="meta">Target repo: <code>${escapeHtml(data.targetRepoDir)}</code></p>`,
+    '</div>',
+    '<div class="controls">',
+    '<input type="search" id="filter-input" class="search" placeholder="Filter mutant, branch, event...">',
+    '<button type="button" id="expand-all" class="btn">Expand all</button>',
+    '<button type="button" id="collapse-all" class="btn">Collapse all</button>',
+    '</div>',
+    '</header>',
+    sectionHtml(
+      '1. Executive Summary',
+      `<span class="badge green">${escapeHtml(formatDelta(data.scoreDelta))}</span>`,
+      summaryBody,
+      true,
+    ),
+    sectionHtml(
+      '2. Ready-to-Review Branches &amp; Killed Mutants',
+      `<span class="badge green">${escapeHtml(String(data.branchGroups.length))} branches &middot; ${escapeHtml(String(data.mutantsKilled))} killed</span>`,
+      branchSections,
+      true,
+    ),
+    sectionHtml(
+      '3. What I Refused to Touch',
+      `<span class="badge amber">${escapeHtml(String(data.refusedMutants.length))} items</span>`,
+      refusedTableHtml(data),
+      false,
+    ),
+    sectionHtml(
+      '4. Crash &amp; Recovery Timeline',
+      `<span class="badge">${escapeHtml(String(data.timeline.length))} events</span>`,
+      timelineHtml(data),
+      false,
+    ),
+    '</div>',
+    '<script>',
+    REPORT_SCRIPT,
+    '</script>',
     '</body>',
     '</html>',
     '',
