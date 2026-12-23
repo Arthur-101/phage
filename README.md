@@ -2,6 +2,7 @@
 
 An autonomous overnight multi-agent system built for the **WeMakeDevs Night Shift Hackathon** using **Omega** (`@future-agi/omega-core`, `@future-agi/omega-sdk`, `@future-agi/omega-memory`), **Tirion** (headless CLI coding agent by Sonar), **SonarQube Cloud**, and **StrykerJS**.
 
+- **Demo Video:** https://youtu.be/cEwIEfwVlNQ (`2m 56s`)
 - **GitHub:** https://github.com/Arthur-101/phage
 - **SonarQube Cloud:** https://sonarcloud.io/project/overview?id=Arthur-101_phage (Quality Gate passing, `0` open issues)
 - **License:** MIT
